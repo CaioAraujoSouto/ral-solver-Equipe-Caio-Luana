@@ -58,59 +58,92 @@ Result DPLLSolver::solve()
 
 bool DPLLSolver::bcp(const FormulaInfo &f)
 {
-    // TODO: implementar BCP via watched literals.
-    // Para cada literal falsificado recentemente no trail_:
-    //   percorrer watches_[neg(l)] e para cada cláusula observada:
-    //     - Se a cláusula já tem outro literal verdadeiro: ok
-    //     - Se há literal livre: atualizar watch, mover para watches_ do novo literal
-    //     - Se cláusula unitária: propagar (assign o literal restante)
-    //     - Se conflito (todos falsos): retornar false
-    // Retornar true se nenhum conflito
-    Literal l = trail_[0];
-    for (int idClausula : watches_[neg(l)])
+    while (qhead_ < trail_.size())
     {
-        if (ClausulasAssistidoras[idClausula].watch1 == l)
+        Literal l = trail_[qhead_++];
+
+        // l ficou TRUE, então -l ficou FALSE.
+        // Precisamos olhar as cláusulas que observam -l.
+        auto &listaWatches = watches_[neg(l)];
+
+        for (size_t i = 0; i < listaWatches.size();)
         {
-            if (assignment_[ClausulasAssistidoras[idClausula].watch2] == VarState::TRUE)
+            int idClausula = listaWatches[i];
+            WatchedClause &clause = ClausulasAssistidoras[idClausula];
+
+            // Descobrir qual dos dois watches ficou falso
+            Literal &falseWatch =
+                (clause.watch1 == neg(l))
+                    ? clause.watch1
+                    : clause.watch2;
+
+            Literal otherWatch =
+                (clause.watch1 == neg(l))
+                    ? clause.watch2
+                    : clause.watch1;
+
+            // Se o outro watch é TRUE, a cláusula já está satisfeita.
+            if (assignment_[otherWatch] == VarState::TRUE)
             {
-                return true;
+                ++i;
+                continue;
+            }
+
+            // Procurar outro literal que possa substituir o watch falso.
+            bool moved = false;
+
+            for (Literal lit : clause.literals)
+            {
+                if (lit == otherWatch)
+                    continue;
+
+                if (assignment_[lit] == VarState::UNSET)
+                {
+                    // O watch deixa de observar o literal falso
+                    // e passa a observar o literal livre.
+                    falseWatch = lit;
+
+                    // Remove a cláusula da lista do literal falso.
+                    listaWatches[i] = listaWatches.back();
+                    listaWatches.pop_back();
+
+                    // Adiciona a cláusula na lista do novo watch.
+                    watches_[lit].emplace_back(idClausula);
+
+                    moved = true;
+                    break;
+                }
+            }
+
+            // Se conseguiu mover o watch, não precisamos mais
+            // processar esta cláusula nesta lista.
+            if (moved)
+                continue;
+
+            // Não existe outro literal livre.
+            // Agora a cláusula é:
+            //
+            //     TRUE  -> já tratada acima
+            //     UNSET -> cláusula unitária
+            //     FALSE -> conflito
+
+            if (assignment_[otherWatch] == VarState::UNSET)
+            {
+                // Cláusula unitária:
+                // o outro watch precisa ser TRUE.
+                assign(otherWatch, decision_level_[l]);
+                ++i;
             }
             else
             {
-                for (int lit : ClausulasAssistidoras[idClausula].literals)
-                {
-                    if (assignment_[lit] == VarState::UNSET && lit != ClausulasAssistidoras[idClausula].watch2)
-                    {
-                        ClausulasAssistidoras[idClausula].watch1 = lit;
-                        auto &listaWatches = watches_[neg(l)];
-                        for (int i = 0; i < listaWatches.size(); i++)
-                        {
-                            if (listaWatches[i] == idClausula)
-                            {
-                                listaWatches[i] = listaWatches.back();
-                                listaWatches.pop_back();
-                            }
-                        }
-
-                        return true;
-                    }
-                }
-                if (assignment_[ClausulasAssistidoras[idClausula].watch2] == VarState::UNSET)
-                {
-                    {
-                        assign(ClausulasAssistidoras[idClausula].watch2, decision_level_[l]);
-                        return true;
-                    }
-                    else
-                    {
-                        return false;
-                    }
-                }
+                // Todos os literais são FALSE.
+                // Encontramos um conflito.
+                return false;
             }
         }
     }
 
-    return false;
+    return true;
 }
 
 void DPLLSolver::assign(Literal l, int level)
@@ -136,6 +169,7 @@ void DPLLSolver::unassign(Literal l)
 
 void DPLLSolver::backtrack()
 {
+
     // TODO: desfazer todas as valorações do último nível de decisão
     // usando trail_ e trail_lim_ (o literal de decisão é trail_[trail_lim_.back()]).
     // Em seguida, valorar a NEGAÇÃO desse literal de decisão no nível anterior
