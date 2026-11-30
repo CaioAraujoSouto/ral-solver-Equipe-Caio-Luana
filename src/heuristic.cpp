@@ -6,7 +6,7 @@ void JeroslowWang::init(const FormulaInfo& f) {
     // TODO: inicializar score_ com tamanho 2 * (f.num_vars + 1)
     // Para cada cláusula c e cada literal l em c:
     //   score_[l] += pow(2.0, -(double)c.size())
-    score_.assing(2 * (f.num_vars + 1), 0.0);
+    score_.assign(2 * (f.num_vars + 1), 0.0);
     for (const Clause& c: f.clauses){
         for(Literal l:c){
             score_[l] += pow(2.0, -(double)c.size());
